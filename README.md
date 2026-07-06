@@ -124,6 +124,7 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh --list-gamepads
 
 ## 文档
 
+- [Runbook 日常操作手册](docs/runbook.md)
 - [RK3566 多模拟器掌机阶段方案](docs/hardware-selection.md)
 - [阶段一 HDMI 验证清单](docs/phase1-hdmi-validation.md)
 - [GBA 实测流程与记录](docs/gba-validation.md)
