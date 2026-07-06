@@ -11,7 +11,7 @@ set -euo pipefail
 #   bash ~/rk3566_gba/scripts/gba-session.sh restart /home/radxa/roms/gba/pokemon-green.gba
 
 PROCESS_NAME="mgba-qt"
-STOP_TIMEOUT=8
+STOP_TIMEOUT="${RK3566_GBA_STOP_TIMEOUT:-8}"
 ROM_PATH="${RK3566_GBA_ROM:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

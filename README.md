@@ -17,6 +17,25 @@ ctest --preset debug
 
 若之前在 Windows 原生路径下生成过 `build/debug`，切到 WSL 后可能遇到 CMake cache 路径不匹配。删除 `build/debug` 后重新运行 `cmake --preset debug` 即可。
 
+## 项目目录
+
+```text
+src/      C++ 验证工具源码，例如平台探测和 GBA 环境检查。
+docs/     阶段方案、验证记录、开发日志和硬件资料。
+scripts/  板端运行脚本，例如启动、监控、音频、输入和一键掌机模式。
+config/   配置模板和本地参数示例；个人配置使用 *.local，不提交。
+assets/   项目素材、截图、图标和资源说明；不提交商业 ROM。
+logs/     本机和板端临时日志；只提交 README，具体日志默认忽略。
+build/    CMake 构建产物；只提交 README，具体产物默认忽略。
+```
+
+当前还保留两个辅助目录：
+
+```text
+hardware/ 硬件转接板、引脚表和 PCB 草案。
+tools/    Windows/PC 侧开发辅助工具，例如 Tkinter 开发助手。
+```
+
 ## 开发助手
 
 Windows 上可以启动 Python 图形窗口，把 WSL 构建、同步源码、板端构建和板端验证做成按钮：

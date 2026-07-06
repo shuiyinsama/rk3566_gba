@@ -9,8 +9,8 @@ set -euo pipefail
 #   bash ~/rk3566_gba/scripts/monitor-gba.sh --duration 1800 --interval 10
 #   bash ~/rk3566_gba/scripts/monitor-gba.sh --tag pokemon-emerald-30min
 
-INTERVAL=10
-DURATION=1800
+INTERVAL="${RK3566_GBA_MONITOR_INTERVAL:-10}"
+DURATION="${RK3566_GBA_MONITOR_DURATION:-1800}"
 PROCESS_NAME="mgba-qt"
 OUTPUT_DIR="$HOME/rk3566_gba/logs"
 TAG="gba-stability"
