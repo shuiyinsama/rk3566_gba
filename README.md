@@ -2,6 +2,14 @@
 
 RK3566 / Radxa CM3 掌机验证项目。当前第一验证目标是 GBA，第一阶段使用 Radxa CM3 IO Board + 4.3 寸 HDMI 屏完成系统、显示、输入、音频、散热和 GBA 模拟器验证；成品阶段再围绕目标 DSI 屏设计自研 CM3 底板。
 
+## 开机进入掌机菜单
+
+当前 Radxa CM3 使用 Debian 12、KDE X11 和 GDM 自动登录。打开电源后，桌面登录完成会在 HDMI 小屏上全屏显示游戏列表。手柄可以在开机后接入，无需板端键盘、鼠标或 sudo 密码。
+
+首次部署或重装菜单时，在 Windows 开发助手里点 **安装并开启自启动**。这个按钮会同步所需脚本、启用当前用户的服务并打开菜单。手动退出后可在电脑上点 **打开掌机菜单**。点 **关闭下次自启动** 会保留正在运行的游戏。
+
+十字键或左摇杆选游戏，按 A 启动。先在游戏内保存进度，再同时按住 **Start + Select 1.5 秒** 返回列表。详见 [操作手册第 6 节](docs/runbook.md#6-launcher-启动器)。
+
 ## 构建
 
 项目使用 CMake 管理。
@@ -85,7 +93,7 @@ python tools\monitor_gba_from_pc.py --duration 1800 --interval 10
 如果 mGBA 无法直接识别 USB 手柄，但 `evtest` 能看到手柄事件，可以先用用户层映射脚本把手柄转换成 mGBA 默认键盘按键：
 
 ```bash
-sudo python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --event /dev/input/event3 --show-events
+python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --show-events
 ```
 
 保持这个终端运行，再启动 mGBA。默认映射为方向键、`X`/`Z`、`Enter`、`Backspace`、`A`/`S`，对应 mGBA 常见默认键位。
@@ -116,11 +124,13 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh status
 bash ~/rk3566_gba/scripts/gba-handheld.sh stop
 ```
 
-如果 ROM 已经集中放在 `/home/radxa/roms/gba`，可以使用 launcher 菜单选择游戏：
+如果需要通过 SSH 手动打开已安装的 HDMI 菜单，运行下面的命令。默认扫描 `/home/radxa/roms/gba`。
 
 ```bash
-bash ~/rk3566_gba/scripts/gba-launcher.sh
+bash ~/rk3566_gba/scripts/gba-autostart.sh start
 ```
+
+Launcher 自行管理手柄。调试独立的掌机脚本或手柄映射前，请先在菜单里按 B 再按 A 退出 Launcher。
 
 手柄的 `/dev/input/eventX` 编号可能会变化，脚本会优先使用 `/dev/input/by-id/*event-joystick` 自动定位。需要排查时运行：
 

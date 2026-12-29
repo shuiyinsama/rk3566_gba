@@ -438,3 +438,21 @@ bash ~/rk3566_gba/scripts/gba-launcher.sh --rom-dir /home/radxa/roms/gba
 - 这个版本仍是终端菜单，不是图形界面。
 - 目的先是固定流程和职责边界：launcher 管选择，`gba-handheld.sh` 管启动和输入，`gba-session.sh` 管 mGBA 会话。
 - 后续如果该流程验证稳定，再考虑全屏 UI、开机自启动、封面图和手柄全程菜单操作。
+
+## 2026-12-29
+
+### Launcher v0.2 手柄菜单和组合键退出
+
+- 保留 `bash ~/rk3566_gba/scripts/gba-launcher.sh` 入口。终端菜单由 `scripts/gba_launcher.py` 管理，支持手柄选游戏、翻页、刷新、查看状态和确认退出。
+- 菜单和游戏共用一个手柄映射进程。菜单事件通过管道传递，游戏输入使用原有虚拟键盘。切换时释放按键，手柄断开后尝试重新识别。
+- 在游戏里同时按住 Start 和 Select 1.5 秒会返回原选中项。可用 `--exit-hold` 或 `RK3566_GBA_EXIT_HOLD` 调整时间。组合键不会自动存档。
+- 启动器通过 `launch-gba.sh --keep-existing` 直接管理本次启动的 mGBA 进程。独立手柄脚本保留原来的单游戏模式。
+- WSL 下使用 `python3 -B tests/test_launcher.py -v` 测试模拟输入和临时游戏进程。实机验证步骤见 [操作手册第 6 节](runbook.md#6-launcher-启动器)，手柄、HDMI 和真机游戏切换待上板确认。
+
+### Launcher v0.3 开机进入菜单和手柄免密
+
+- 沿用板上已开启的 GDM 自动登录。新增 `scripts/gba-autostart.sh`，将 `rk3566-gba-launcher.service` 挂到 KDE 的桌面自启动目标。登录后用 Konsole 在 HDMI 上打开全屏菜单。退出菜单后，可通过 Windows 开发助手重新打开。
+- 手柄映射沿用本地桌面用户的 evdev 读取权限。在当前板子上使用 X11 XTEST 发送游戏按键，保留已有 uinput 写权限时的虚拟键盘路径。取消 Launcher 和单游戏脚本的 sudo 调用，开机时等手柄就绪，断连时重试。
+- Windows 开发助手增加安装、打开菜单、查看状态和关闭下次自启动四个按钮。安装同步只包含运行脚本。
+- 实机重启后确认 `radxa` 已登录，服务状态为 `enabled` 和 `active`。Konsole 窗口在 HDMI-1 上以 800×480 全屏显示并获得焦点。Xbox 手柄由 `event6` 变为 `event4`，映射程序自动打开了新设备，进程 UID 为 1000，未提升权限。
+- WSL 的四项 CTest 全部通过。12 项 Python 自动化测试在 WSL 和 Radxa ARM64 均通过。实体手柄操作游戏、组合键退回和存档恢复仍需实际游玩确认。

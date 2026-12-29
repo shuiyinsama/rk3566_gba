@@ -2,24 +2,26 @@
 # -*- coding: utf-8 -*-
 """把 evdev 手柄事件转换成 mGBA 默认键盘按键。
 
-这个脚本运行在 Radxa 板子上，作用是临时绕过缺失的 joydev 层。
-它读取 /dev/input/eventX 里的手柄事件，再通过 /dev/uinput 创建一个虚拟键盘。
-mGBA 收不到手柄时，可以先让 mGBA 继续使用默认键盘键位，然后由本脚本负责翻译手柄按键。
+使用桌面用户已有的手柄读取权限。可以写入 uinput 时使用虚拟键盘，
+否则使用当前用户的 X11 会话发送按键。菜单事件始终直接交给启动器。
 """
 
 from __future__ import annotations
 
 import argparse
+import ctypes as ct
 import fcntl
 import os
 import re
 import select
 import signal
 import struct
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 
 # Linux input_event 结构在 arm64 上是：
@@ -33,6 +35,7 @@ EV_SYN = 0x00
 EV_KEY = 0x01
 EV_ABS = 0x03
 SYN_REPORT = 0
+SYN_DROPPED = 3
 
 # 手柄按键码。名称来自 Linux input-event-codes.h。
 BTN_SOUTH = 0x130
@@ -48,6 +51,10 @@ BTN_START = 0x13B
 BTN_MODE = 0x13C
 BTN_THUMBL = 0x13D
 BTN_THUMBR = 0x13E
+BTN_DPAD_UP = 0x220
+BTN_DPAD_DOWN = 0x221
+BTN_DPAD_LEFT = 0x222
+BTN_DPAD_RIGHT = 0x223
 
 # 方向键和摇杆轴。
 ABS_X = 0x00
@@ -119,6 +126,10 @@ DEFAULT_BUTTON_MAP = {
     BTN_SELECT: KEY_BACKSPACE,
     BTN_START: KEY_ENTER,
     BTN_MODE: KEY_ESC,
+    BTN_DPAD_UP: KEY_UP,
+    BTN_DPAD_DOWN: KEY_DOWN,
+    BTN_DPAD_LEFT: KEY_LEFT,
+    BTN_DPAD_RIGHT: KEY_RIGHT,
 }
 
 SWAPPED_BUTTON_MAP = {
@@ -236,6 +247,172 @@ class VirtualKeyboard:
         os.write(self.fd, struct.pack(INPUT_EVENT_FORMAT, sec, usec, event_type, code, value))
 
 
+class X11Keyboard:
+    """通过桌面会话的 XTEST 扩展发送游戏键，无需开放 /dev/uinput。"""
+
+    SYMBOLS = {
+        KEY_ESC: b"Escape", KEY_ENTER: b"Return", KEY_BACKSPACE: b"BackSpace",
+        KEY_UP: b"Up", KEY_DOWN: b"Down", KEY_LEFT: b"Left", KEY_RIGHT: b"Right",
+        KEY_A: b"a", KEY_S: b"s", KEY_X: b"x", KEY_Z: b"z",
+    }
+
+    def __init__(self, keys: set[int]):
+        self.keys = keys
+        self.codes: dict[int, int] = {}
+        self.x = ct.CDLL("libX11.so.6")
+        self.xt = ct.CDLL("libXtst.so.6")
+        self.x.XOpenDisplay.argtypes = [ct.c_char_p]
+        self.x.XOpenDisplay.restype = ct.c_void_p
+        self.x.XCloseDisplay.argtypes = [ct.c_void_p]
+        self.x.XFlush.argtypes = [ct.c_void_p]
+        self.x.XStringToKeysym.argtypes = [ct.c_char_p]
+        self.x.XStringToKeysym.restype = ct.c_ulong
+        self.x.XKeysymToKeycode.argtypes = [ct.c_void_p, ct.c_ulong]
+        self.x.XKeysymToKeycode.restype = ct.c_ubyte
+        self.xt.XTestQueryExtension.argtypes = [ct.c_void_p] + [ct.POINTER(ct.c_int)] * 4
+        self.xt.XTestFakeKeyEvent.argtypes = [ct.c_void_p, ct.c_uint, ct.c_int, ct.c_ulong]
+
+    def __enter__(self) -> "X11Keyboard":
+        if not os.getenv("DISPLAY"):
+            # SSH 手动启动时，沿用同一用户的桌面环境，不猜测 :0 或 :1。
+            env = subprocess.check_output(["systemctl", "--user", "show-environment"], text=True)
+            for line in env.splitlines():
+                name, _, value = line.partition("=")
+                if name in ("DISPLAY", "XAUTHORITY"):
+                    os.environ[name] = value
+        self.display = self.x.XOpenDisplay(None)
+        if not self.display:
+            raise OSError("无法连接当前用户的 X11 桌面")
+        try:
+            info = [ct.c_int() for _ in range(4)]
+            if not self.xt.XTestQueryExtension(self.display, *info):
+                raise OSError("当前 X11 桌面未提供 XTEST 扩展")
+            for key in self.keys:
+                symbol = self.x.XStringToKeysym(self.SYMBOLS[key])
+                code = self.x.XKeysymToKeycode(self.display, symbol)
+                if not code:
+                    raise OSError(f"X11 缺少键位 {key_name(key)}")
+                self.codes[key] = code
+        except Exception:
+            self.x.XCloseDisplay(self.display)
+            raise
+        return self
+
+    def send_key(self, key: int, pressed: bool) -> None:
+        if not self.xt.XTestFakeKeyEvent(self.display, self.codes[key], pressed, 0):
+            raise OSError("XTEST 按键发送失败")
+        self.x.XFlush(self.display)
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.x.XCloseDisplay(self.display)
+
+
+Keyboard = VirtualKeyboard | X11Keyboard
+
+
+def open_keyboard(keys: set[int]) -> Keyboard:
+    if os.access("/dev/uinput", os.W_OK):
+        return VirtualKeyboard(keys)
+    return X11Keyboard(keys)
+
+
+class LauncherControls:
+    """菜单直接通知启动器，游戏中才把按键交给 uinput。"""
+
+    MENU = {
+        KEY_UP: b"u", KEY_DOWN: b"d", KEY_LEFT: b"<", KEY_RIGHT: b">",
+        KEY_X: b"a", KEY_ENTER: b"a", KEY_Z: b"b", KEY_BACKSPACE: b"r", KEY_S: b"s",
+    }
+    COMBO = {KEY_ENTER, KEY_BACKSPACE}
+    # 给组合键留出按下先后差。单键轻点在松开时补发，长按仍按住。
+    CHORD_WINDOW = 0.12
+
+    def __init__(self, keyboard: Keyboard, hold: float, notify: Callable[[bytes], object]) -> None:
+        self.keyboard = keyboard
+        self.hold = hold
+        self.notify = notify
+        self.mode = b"M"
+        self.sent: set[int] = set()
+        self.buttons: set[int] = set()
+        self.deadline: float | None = None
+        self.tap: int | None = None
+        self.suppressed = False
+
+    def switch(self, mode: bytes) -> None:
+        # Bridge 仍跟踪物理按住的键，切换后必须松开再按才会产生新动作。
+        for key in self.sent:
+            self.keyboard.send_key(key, False)
+        self.sent.clear()
+        self.buttons.clear()
+        self.deadline = None
+        self.tap = None
+        self.suppressed = False
+        self.mode = mode
+
+    def _send(self, key: int, pressed: bool) -> None:
+        if pressed:
+            self.sent.add(key)
+        elif key in self.sent:
+            self.sent.remove(key)
+        else:
+            return
+        self.keyboard.send_key(key, pressed)
+
+    def send_key(self, key: int, pressed: bool) -> None:
+        if self.mode == b"M":
+            if pressed and key in self.MENU:
+                self.notify(self.MENU[key])
+            return
+        if self.mode != b"G":
+            return
+        if key not in self.COMBO:
+            self._send(key, pressed)
+            return
+
+        if pressed:
+            if self.tap is not None:
+                self._send(self.tap, False)
+                self.tap = None
+            self.buttons.add(key)
+            if self.buttons == self.COMBO:
+                for button in self.COMBO:
+                    self._send(button, False)
+                self.suppressed = True
+                self.deadline = time.monotonic() + self.hold
+            elif not self.suppressed:
+                self.deadline = time.monotonic() + self.CHORD_WINDOW
+        elif key in self.buttons:
+            self.deadline = None
+            if not self.suppressed:
+                if key not in self.sent:
+                    # 极短的单击也保留约两帧，避免 mGBA 在同一帧收到按下和松开。
+                    self._send(key, True)
+                    self.tap = key
+                    self.deadline = time.monotonic() + 0.04
+                else:
+                    self._send(key, False)
+            self.buttons.remove(key)
+            if not self.buttons:
+                self.suppressed = False
+
+    def tick(self) -> None:
+        # 即使静止的手柄没有发新事件，也要准时触发长按。
+        if self.deadline is None or time.monotonic() < self.deadline:
+            return
+        self.deadline = None
+        if self.tap is not None:
+            self._send(self.tap, False)
+            self.tap = None
+        elif self.buttons == self.COMBO:
+            self.switch(b"-")
+            self.notify(b"x")
+        elif self.buttons:
+            self._send(next(iter(self.buttons)), True)
+
+
+KeyOutput = Keyboard | LauncherControls
+
+
 class Bridge:
     """读取手柄事件并发出键盘事件。"""
 
@@ -246,12 +423,14 @@ class Bridge:
         grab: bool,
         show_events: bool,
         analog_deadzone: int,
+        launcher_hold: float | None = None,
     ) -> None:
         self.event_path = event_path
         self.button_map = button_map
         self.grab = grab
         self.show_events = show_events
         self.analog_deadzone = analog_deadzone
+        self.launcher_hold = launcher_hold
         self.key_sources: dict[int, set[str]] = {}
         self.analog_center: dict[int, int] = {}
         self.stop_requested = False
@@ -260,49 +439,95 @@ class Bridge:
         """启动桥接循环，直到用户按 Ctrl+C。"""
 
         keys = set(self.button_map.values()) | set(DIRECTION_KEYS.values())
-        with VirtualKeyboard(keys) as keyboard:
+        with open_keyboard(keys) as keyboard:
             with open(self.event_path, "rb", buffering=0) as event_file:
                 if self.grab:
                     fcntl.ioctl(event_file.fileno(), EVIOCGRAB, 1)
 
-                try:
-                    self._loop(event_file, keyboard)
-                finally:
-                    if self.grab:
-                        fcntl.ioctl(event_file.fileno(), EVIOCGRAB, 0)
-                    self._release_all(keyboard)
+                # 从内核读取摇杆量程，避免把第一次推杆的位置当作中心。
+                for axis in (ABS_X, ABS_Y):
+                    try:
+                        info = fcntl.ioctl(event_file, _ioc(2, ord("E"), 0x40 + axis, 24), bytes(24))
+                        _, low, high, *_ = struct.unpack("6i", info)
+                        self.analog_center[axis] = (low + high + 1) // 2
+                    except OSError:
+                        pass
 
-    def _loop(self, event_file, keyboard: VirtualKeyboard) -> None:
+                controls = None
+                if self.launcher_hold is not None:
+                    controls = LauncherControls(keyboard, self.launcher_hold, lambda action: os.write(1, action))
+                try:
+                    self._loop(event_file, keyboard, controls)
+                finally:
+                    # 关闭 event_file 会自动释放 EVIOCGRAB，包括手柄被拔掉的情况。
+                    if controls:
+                        controls.switch(b"-")
+                    else:
+                        self._release_all(keyboard)
+
+    def _loop(self, event_file, keyboard: Keyboard, controls: LauncherControls | None) -> None:
         """主循环：等待 eventX 产生事件，然后逐条处理。"""
 
         signal.signal(signal.SIGINT, self._request_stop)
         signal.signal(signal.SIGTERM, self._request_stop)
 
-        print("手柄到键盘映射已启动。按 Ctrl+C 停止。", flush=True)
-        print(f"读取设备: {self.event_path}", flush=True)
-        print("默认键位: 方向键=方向，BTN_SOUTH=X(GBA A)，BTN_EAST=Z(GBA B)，Start=Enter，Select=Backspace", flush=True)
+        readers = [event_file]
+        if controls:
+            # 启动器关闭管道时自动终止。只接受模式切换，绝不执行来自管道的命令。
+            readers.append(0)
+            os.write(1, b"!")
+        else:
+            print("手柄到键盘映射已启动。按 Ctrl+C 停止。", flush=True)
+            print(f"读取设备: {self.event_path}", flush=True)
+            print("默认键位: 方向键=方向，BTN_SOUTH=X(GBA A)，BTN_EAST=Z(GBA B)，Start=Enter，Select=Backspace", flush=True)
 
+        dropped = False
         while not self.stop_requested:
-            readable, _, _ = select.select([event_file], [], [], 0.5)
-            if not readable:
+            timeout = 0.5
+            if controls and controls.deadline is not None:
+                timeout = min(timeout, max(0, controls.deadline - time.monotonic()))
+            readable, _, _ = select.select(readers, [], [], timeout)
+            if controls and 0 in readable:
+                mode = os.read(0, 1)
+                if mode not in (b"G", b"M"):
+                    return
+                controls.switch(mode)
+            if event_file not in readable:
+                if controls:
+                    controls.tick()
                 continue
 
             data = event_file.read(INPUT_EVENT_SIZE)
             if len(data) != INPUT_EVENT_SIZE:
-                continue
+                return
 
             _, _, event_type, code, value = struct.unpack(INPUT_EVENT_FORMAT, data)
+            if event_type == EV_SYN and code == SYN_DROPPED:
+                # 丢失的事件可能包含松键，不能沿用旧状态触发长按退出。
+                dropped = True
+                if controls:
+                    controls.switch(controls.mode)
+                    self.key_sources.clear()
+                else:
+                    self._release_all(keyboard)
+                continue
+            if dropped:
+                if event_type == EV_SYN and code == SYN_REPORT:
+                    dropped = False
+                continue
             if event_type == EV_KEY:
-                self._handle_button(code, value, keyboard)
+                self._handle_button(code, value, controls or keyboard)
             elif event_type == EV_ABS:
-                self._handle_axis(code, value, keyboard)
+                self._handle_axis(code, value, controls or keyboard)
+            if controls:
+                controls.tick()
 
     def _request_stop(self, _signum, _frame) -> None:
         """收到停止信号时退出循环。"""
 
         self.stop_requested = True
 
-    def _handle_button(self, code: int, value: int, keyboard: VirtualKeyboard) -> None:
+    def _handle_button(self, code: int, value: int, keyboard: KeyOutput) -> None:
         """处理手柄按钮。
 
         value: 1 表示按下，0 表示松开，2 表示长按重复。
@@ -318,11 +543,11 @@ class Bridge:
         if self.show_events:
             print(f"{event_name(code)} -> {key_name(key)} {'down' if pressed else 'up'}", flush=True)
 
-    def _handle_axis(self, code: int, value: int, keyboard: VirtualKeyboard) -> None:
+    def _handle_axis(self, code: int, value: int, keyboard: KeyOutput) -> None:
         """处理方向键和左摇杆。
 
         Xbox 手柄的十字键通常是 ABS_HAT0X / ABS_HAT0Y。
-        左摇杆通常是 ABS_X / ABS_Y；脚本会把第一次看到的值当作中心点。
+        左摇杆通常是 ABS_X / ABS_Y，优先使用设备报告的中心点。
         """
 
         if code == ABS_HAT0X:
@@ -345,7 +570,7 @@ class Bridge:
                 self._set_direction(keyboard, "up", "absy", delta < -self.analog_deadzone)
                 self._set_direction(keyboard, "down", "absy", delta > self.analog_deadzone)
 
-    def _set_direction(self, keyboard: VirtualKeyboard, direction: str, source: str, pressed: bool) -> None:
+    def _set_direction(self, keyboard: KeyOutput, direction: str, source: str, pressed: bool) -> None:
         """把方向状态转换成键盘方向键。"""
 
         key = DIRECTION_KEYS[direction]
@@ -354,7 +579,7 @@ class Bridge:
             if changed:
                 print(f"{direction} -> {key_name(key)} {'down' if pressed else 'up'}", flush=True)
 
-    def _set_key_source(self, keyboard: VirtualKeyboard, key: int, source: str, pressed: bool) -> bool:
+    def _set_key_source(self, keyboard: KeyOutput, key: int, source: str, pressed: bool) -> bool:
         """按来源维护键盘状态。
 
         同一个虚拟键可能来自多个手柄输入，例如备用按键和肩键都映射到同一个键。
@@ -382,7 +607,7 @@ class Bridge:
         del self.key_sources[key]
         return True
 
-    def _release_all(self, keyboard: VirtualKeyboard) -> None:
+    def _release_all(self, keyboard: Keyboard) -> None:
         """退出脚本前释放所有虚拟按键，避免桌面误以为某个键一直按住。"""
 
         for key in list(self.key_sources):
@@ -452,17 +677,6 @@ def key_name(code: int) -> str:
     return KEY_NAMES.get(code, f"key_{code}")
 
 
-def require_root_hint() -> None:
-    """检查权限并给出初学者能直接照做的提示。"""
-
-    if os.geteuid() == 0:
-        return
-    print("需要 root 权限读取 /dev/input/eventX 并写入 /dev/uinput。", file=sys.stderr)
-    print("请这样运行：", file=sys.stderr)
-    print("  sudo python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --event /dev/input/event3", file=sys.stderr)
-    raise SystemExit(1)
-
-
 def parse_args() -> argparse.Namespace:
     """解析命令行参数。"""
 
@@ -471,7 +685,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--event", help="手柄 event 设备，例如 /dev/input/event3；不填则自动寻找")
     parser.add_argument("--swap-ab", action="store_true", help="调换 BTN_SOUTH/BTN_EAST 对应的 GBA A/B")
     parser.add_argument("--grab", action="store_true", help="独占读取物理手柄，避免事件同时送给其它程序")
-    parser.add_argument("--show-events", action="store_true", help="打印每次转换，便于调试按键映射")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--show-events", action="store_true", help="打印每次转换，便于调试按键映射")
+    output.add_argument("--launcher", type=float, metavar="SECONDS", help="供 gba-launcher.sh 控制，设置组合键长按秒数")
     parser.add_argument("--analog-deadzone", type=int, default=8000, help="左摇杆方向阈值，默认 8000")
     return parser.parse_args()
 
@@ -485,8 +701,6 @@ def main() -> int:
         list_devices()
         return 0
 
-    require_root_hint()
-
     event_path = args.event or find_gamepad_event()
     if not event_path:
         print("没有自动找到手柄 event 设备。请先运行 --list 查看，再用 --event 指定。", file=sys.stderr)
@@ -494,8 +708,8 @@ def main() -> int:
     if not Path(event_path).exists():
         print(f"输入设备不存在: {event_path}", file=sys.stderr)
         return 2
-    if not Path("/dev/uinput").exists():
-        print("/dev/uinput 不存在，当前系统无法创建虚拟键盘。", file=sys.stderr)
+    if not os.access(event_path, os.R_OK):
+        print(f"桌面用户暂时无法读取 {event_path}，请检查手柄和本地登录会话。", file=sys.stderr)
         return 2
 
     button_map = SWAPPED_BUTTON_MAP if args.swap_ab else DEFAULT_BUTTON_MAP
@@ -505,8 +719,13 @@ def main() -> int:
         grab=args.grab,
         show_events=args.show_events,
         analog_deadzone=args.analog_deadzone,
+        launcher_hold=args.launcher,
     )
-    bridge.run()
+    try:
+        bridge.run()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"手柄映射已停止: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # GBA 一键掌机模式脚本。
 # 目的：把“启动手柄映射 -> 切换 800x480 -> 启动 mGBA -> 状态/停止/重启”合成一个入口。
-# 位置：这是用户层编排脚本，不是 systemd 服务；先用于手动验证，验证稳定后再接开机自启动。
+# 单游戏调试入口。开机启动菜单由 gba-autostart.sh 管理。
 # 用法：
 #   bash ~/rk3566_gba/scripts/gba-handheld.sh start /home/radxa/roms/gba/pokemon-green.gba
 #   bash ~/rk3566_gba/scripts/gba-handheld.sh status
@@ -53,6 +53,7 @@ Options:
   --swap-ab          Swap BTN_SOUTH/BTN_EAST mapping for A/B feel
   --grab             Ask evdev to exclusively grab the physical gamepad
   --list-gamepads    List detected gamepad candidates and exit
+  --resolve-gamepad  Print the selected event path for the launcher
   --timeout SEC      mGBA stop timeout, default: 8
   -h, --help         Show this help
 
@@ -215,7 +216,7 @@ resolve_gamepad_event() {
 }
 
 start_bridge() {
-  # 启动 evdev -> uinput 虚拟键盘桥。
+  # 启动桌面用户的手柄映射。
   # 如果没有找到手柄，继续启动游戏；这样键盘验证或纯展示时不会被手柄阻塞。
   local pid
   local event_path
@@ -262,13 +263,7 @@ start_bridge() {
   echo "Starting gamepad bridge for $event_path"
   echo "Bridge log: $BRIDGE_LOG"
 
-  # /dev/uinput 需要 root 权限。交互终端里 sudo 会提示输入一次密码。
-  if [[ "$(id -u)" -eq 0 ]]; then
-    "${bridge_args[@]}" >"$BRIDGE_LOG" 2>&1 &
-  else
-    sudo -v
-    sudo "${bridge_args[@]}" >"$BRIDGE_LOG" 2>&1 &
-  fi
+  "${bridge_args[@]}" >"$BRIDGE_LOG" 2>&1 &
   echo "$!" >"$BRIDGE_PID_FILE"
 
   sleep 1
@@ -295,20 +290,15 @@ stop_bridge() {
   fi
 
   echo "Stopping gamepad bridge: $pid"
-  if [[ "$(id -u)" -eq 0 ]]; then
-    kill "$pid" 2>/dev/null || true
-  else
-    sudo kill "$pid" 2>/dev/null || true
+  if ! kill "$pid" 2>/dev/null && [[ -n "$(bridge_pid || true)" ]]; then
+    echo "Cannot stop bridge $pid. Close it from its original session." >&2
+    return 1
   fi
 
   sleep 1
   if [[ -n "$(bridge_pid || true)" ]]; then
     echo "Gamepad bridge did not exit; sending SIGKILL."
-    if [[ "$(id -u)" -eq 0 ]]; then
-      kill -KILL "$pid" 2>/dev/null || true
-    else
-      sudo kill -KILL "$pid" 2>/dev/null || true
-    fi
+    kill -KILL "$pid" 2>/dev/null || true
   fi
 
   rm -f "$BRIDGE_PID_FILE"
@@ -351,6 +341,13 @@ show_status() {
 }
 
 case "$COMMAND" in
+  --resolve-gamepad)
+    if [[ -n "$(bridge_pid || true)" ]]; then
+      echo "Gamepad bridge already active. Run 'bash $SCRIPT_DIR/gba-handheld.sh stop' first." >&2
+      exit 1
+    fi
+    resolve_gamepad_event
+    ;;
   status)
     show_status
     ;;

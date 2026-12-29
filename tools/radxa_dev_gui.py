@@ -183,6 +183,17 @@ class RadxaDevGui:
         ttk.Button(terminal_buttons, text="打开板子 SSH 终端", command=self.open_board_ssh_terminal).pack(side=LEFT, padx=6)
         ttk.Button(terminal_buttons, text="清空日志", command=self.clear_log).pack(side=RIGHT)
 
+        handheld = ttk.LabelFrame(outer, text="掌机菜单 · HDMI", padding=8)
+        handheld.pack(fill=X, pady=(10, 0))
+        for action, label in (
+            ("install", "安装并开启自启动"),
+            ("start", "打开掌机菜单"),
+            ("status", "查看自启动状态"),
+            ("disable", "关闭下次自启动"),
+        ):
+            ttk.Button(handheld, text=label, command=lambda op=action, name=label:
+                       self.launcher_command(op, name)).pack(side=LEFT, padx=5)
+
         log_frame = ttk.LabelFrame(outer, text="日志", padding=10)
         log_frame.pack(fill=BOTH, expand=True, pady=(10, 0))
 
@@ -278,6 +289,25 @@ class RadxaDevGui:
         self.save_config()
         remote = "rm -rf build/debug && cmake --preset debug && cmake --build --preset debug && ctest --preset debug"
         self._run_commands([GuiCommand("板端构建测试", self._ssh_command(remote))])
+
+    def launcher_command(self, action: str, title: str) -> None:
+        """只同步运行菜单所需的脚本，保留板端 ROM、存档和个人配置。"""
+        if not self._validate_board_config():
+            return
+        self.save_config()
+        remote = f"bash scripts/gba-autostart.sh {quoted(action)}"
+        if action == "install":
+            directory = quoted_remote_path(self._remote_dir())
+            unpack = f"mkdir -p {directory} && cd {directory} && tar -xf - && {remote}"
+            command = (
+                f"set -o pipefail\ncd {quoted(self.repo_wsl)}\n"
+                "tar -cf - scripts/gba-autostart.sh scripts/gba-launcher.sh scripts/gba_launcher.py "
+                "scripts/gamepad-keyboard-bridge.py scripts/gba-handheld.sh scripts/gba-session.sh "
+                f"scripts/launch-gba.sh | ssh {SSH_OPTIONS} {quoted(self._target())} {quoted(unpack)}"
+            )
+        else:
+            command = self._ssh_command(remote)
+        self._run_commands([GuiCommand(title, command)])
 
     def board_probe(self) -> None:
         """SSH 到板子运行硬件基线探测。"""
@@ -480,6 +510,8 @@ class RadxaDevGui:
             "--exclude build/ "
             "--exclude .git/ "
             "--exclude logs/ "
+            "--exclude '*.local' "
+            "--exclude '__pycache__' "
             f"--exclude {quoted(CONFIG_FILE)} "
             "--exclude '.radxa-dev-gui-*.sh'"
         )

@@ -76,13 +76,13 @@ CSV 用来后续画温度曲线或对比不同散热方案；文本日志用来�
 当前 Radxa 内核没有可加载的 `joydev` 模块，因此不会生成 `/dev/input/js0`。如果 `evtest` 能看到手柄事件，但 mGBA 不能直接识别手柄，可先使用用户层映射脚本：
 
 ```bash
-sudo python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --event /dev/input/event3 --show-events
+python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --event /dev/input/event3 --show-events
 ```
 
 脚本做的事：
 
 1. 读取 `/dev/input/event3` 中的 Xbox 手柄事件。
-2. 通过 `/dev/uinput` 创建一把虚拟键盘。
+2. 使用当前用户的 X11 XTEST，已有 `/dev/uinput` 写权限时使用虚拟键盘。
 3. 把手柄方向键转换成键盘方向键。
 4. 把 `BTN_SOUTH` 转成 `X`，作为 mGBA 默认的 GBA A 键。
 5. 把 `BTN_EAST` 转成 `Z`，作为 mGBA 默认的 GBA B 键。
@@ -103,7 +103,7 @@ bash ~/rk3566_gba/scripts/launch-gba.sh /home/radxa/roms/gba/pokemon-green.gba
 5. 如果 A/B 体感相反，停止脚本后加 `--swap-ab` 再试。
 
 ```bash
-sudo python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --event /dev/input/event3 --swap-ab --show-events
+python3 ~/rk3566_gba/scripts/gamepad-keyboard-bridge.py --event /dev/input/event3 --swap-ab --show-events
 ```
 
 ## 6. 单次测试记录模板
@@ -233,7 +233,7 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh --list-gamepads
 bash ~/rk3566_gba/scripts/gba-handheld.sh restart --swap-ab /home/radxa/roms/gba/pokemon-green.gba
 ```
 
-这一步通过后，再考虑把 `gba-handheld.sh start ...` 做成 systemd 用户服务或桌面自启动项。
+开机自动进入游戏列表的配置和手柄测试步骤见 [操作手册第 6 节](runbook.md#6-launcher-启动器)。独立测试手柄时先退出正在占用设备的菜单。
 
 ## 10. 判断标准
 
@@ -361,3 +361,16 @@ GBA 首轮通过后，再继续：
 | 手柄映射 | 不需要重新启动映射脚本 |
 | 日志提示 | `/tmp/rk3566-gba-mgba.log not found` 仅表示最近 mGBA 日志不存在，不影响退出流程 |
 | 结论 | 退出、启动和重启流程通过；可以继续推进一键掌机模式或开机自启动验证。 |
+
+## 17. 开机进入菜单和手柄免密记录
+
+2026-12-29 在 Radxa CM3 IO Board 上安装 Launcher v0.3。重启前后均通过 SSH 只读检查服务、窗口和输入设备。
+
+| 检查项 | 结果 |
+| --- | --- |
+| 桌面 | GDM 自动登录 `radxa`，KDE X11 |
+| 用户服务 | 重启后 `rk3566-gba-launcher.service` 自动运行，状态 `enabled`、`active` |
+| HDMI 菜单 | `HDMI-1` 保持 800×480，窗口全屏且获得焦点 |
+| USB 手柄 | Microsoft Xbox 控制器从 `event6` 变为 `event4`，映射程序自动打开新设备 |
+| 免密 | 映射程序使用当前桌面用户的权限，加载 libXtst，无需 sudo |
+| 验证范围 | 已确认开机到菜单和手柄设备就绪，实际按键与游戏内表现按 [操作手册第 6 节](runbook.md#6-launcher-启动器) 继续验证 |

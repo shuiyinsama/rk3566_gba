@@ -32,5 +32,13 @@ if(BUILD_TESTING)
   add_test(NAME rk3566-gba-help COMMAND rk3566-gba --help)
   add_test(NAME rk3566-gba-check COMMAND rk3566-gba gba-check)
   add_test(NAME rk3566-gba-probe COMMAND rk3566-gba probe)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME rk3566-gba-launcher
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_launcher.py")
+      set_tests_properties(rk3566-gba-launcher PROPERTIES TIMEOUT 20)
+    endif()
+  endif()
 endif()
  
