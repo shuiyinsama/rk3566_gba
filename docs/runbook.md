@@ -25,6 +25,7 @@ docs/development-log.md           开发日志，记录已经完成的阶段性�
 实际运行入口：
 
 ```text
+scripts/gba-launcher.sh            终端启动器：扫描 ROM、选择游戏、退出后回菜单。
 scripts/gba-handheld.sh           一键掌机模式入口：手柄映射 + mGBA 启停。
 scripts/gba-session.sh            mGBA 会话管理：start/status/stop/restart。
 scripts/monitor-gba.sh            板端稳定性监控。
@@ -145,6 +146,8 @@ source ~/rk3566_gba/config/rk3566-gba.env.local
 
 ```bash
 export RK3566_GBA_ROM="/home/radxa/roms/gba/pokemon-green.gba"
+export RK3566_GBA_ROM_DIR="/home/radxa/roms/gba"
+export RK3566_GBA_LAUNCHER_SCAN_DEPTH="2"
 export RK3566_GBA_GAMEPAD_EVENT="auto"
 export RK3566_GBA_STOP_TIMEOUT="8"
 export RK3566_GBA_MONITOR_DURATION="1800"
@@ -157,7 +160,40 @@ export RK3566_GBA_MONITOR_INTERVAL="10"
 bash ~/rk3566_gba/scripts/gba-handheld.sh start
 ```
 
-## 6. 稳定性监控
+## 6. Launcher 启动器
+
+如果 ROM 已经放在 `/home/radxa/roms/gba`，可以直接启动终端 launcher：
+
+```bash
+bash ~/rk3566_gba/scripts/gba-launcher.sh
+```
+
+如果 ROM 在其它目录：
+
+```bash
+bash ~/rk3566_gba/scripts/gba-launcher.sh --rom-dir /home/radxa/roms/gba
+```
+
+launcher 菜单按键：
+
+```text
+数字  启动对应 ROM
+r     重新扫描 ROM 列表
+s     查看当前 mGBA 和手柄映射状态
+x     停止当前游戏和手柄映射
+q     退出 launcher
+```
+
+实现方式：
+
+- `gba-launcher.sh` 只负责扫描 ROM 和显示菜单。
+- 选择游戏后，它调用 `gba-handheld.sh start <rom>`。
+- `gba-handheld.sh` 继续负责自动识别手柄、启动手柄映射、切换显示和启动 mGBA。
+- mGBA 退出后，launcher 会清理手柄映射并回到菜单。
+
+这个版本还是 v0.1，属于终端菜单。它的目标是先验证“开机后选游戏、进游戏、退回菜单”的流程，不追求漂亮 UI。
+
+## 7. 稳定性监控
 
 推荐从 Windows 电脑上启动监控，这样你可以在电脑终端看到实时记录。
 
@@ -195,7 +231,7 @@ bash ~/rk3566_gba/scripts/monitor-gba.sh --duration 1800 --interval 10
 - 30 分钟结束约 `71.7 C`。
 - mGBA 未崩溃，HDMI 保持 `800x480`。
 
-## 7. 手柄验证
+## 8. 手柄验证
 
 先插入手柄，再查看脚本自动识别到哪个事件设备：
 
@@ -231,7 +267,7 @@ sudo evtest /dev/input/eventX
 - `/dev/input/js0` 不存在属于已知现象。
 - 当前路线不是依赖 joystick 层，而是使用 `evdev -> uinput 虚拟键盘 -> mGBA 默认键盘映射`。
 
-## 8. 音频验证
+## 9. 音频验证
 
 列出声卡：
 
@@ -269,7 +305,7 @@ bash ~/rk3566_gba/scripts/audio-check.sh --play --device plughw:1,0
 - GBA 游戏声音连续，无明显爆音。
 - 底噪偏大，先记录，暂不阻塞第一阶段。
 
-## 9. 显示验证
+## 10. 显示验证
 
 查看当前显示状态：
 
@@ -291,7 +327,7 @@ DISPLAY=:0 XAUTHORITY=/run/user/1000/gdm/Xauthority xrandr --current
 
 如果 `DISPLAY=:1` 报 `Can't open display :1`，先不要纠结，说明当前图形会话很可能在 `:0`。项目脚本会优先自动处理常见显示环境。
 
-## 10. 常见故障处理
+## 11. 常见故障处理
 
 ### mGBA 提示 failed to open game file
 
@@ -337,7 +373,7 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh --list-gamepads
 
 如果 `lsusb` 都看不到手柄，先换线、换 USB 口或重新上电。
 
-## 11. 验证结果写到哪里
+## 12. 验证结果写到哪里
 
 临时日志：
 
@@ -362,7 +398,7 @@ docs/development-log.md            写项目结构、脚本、工具和阶段性
 - CMake 构建产物。
 - 个人本地配置。
 
-## 12. 当前阶段结论
+## 13. 当前阶段结论
 
 截至目前，第一阶段 GBA 路线已经打通：
 

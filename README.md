@@ -116,6 +116,12 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh status
 bash ~/rk3566_gba/scripts/gba-handheld.sh stop
 ```
 
+如果 ROM 已经集中放在 `/home/radxa/roms/gba`，可以使用 launcher 菜单选择游戏：
+
+```bash
+bash ~/rk3566_gba/scripts/gba-launcher.sh
+```
+
 手柄的 `/dev/input/eventX` 编号可能会变化，脚本会优先使用 `/dev/input/by-id/*event-joystick` 自动定位。需要排查时运行：
 
 ```bash

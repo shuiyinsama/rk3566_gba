@@ -407,3 +407,34 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh stop
 - 该链接当前指向 `/dev/input/event3`。
 - `gba-handheld.sh --list-gamepads` 可显示自动选择结果和手柄候选。
 - `gba-handheld.sh status` 可显示当前自动识别到的手柄 event。
+
+## 2026-07-07
+
+### Launcher v0.1 终端启动器
+
+目的：在 GBA 运行、音频、退出重启和手柄映射流程基本打通后，增加一个最小可用的启动器入口，先验证“选择 ROM -> 启动游戏 -> 退出后回到菜单”的掌机化流程。
+
+变更：
+
+- 新增 `scripts/gba-launcher.sh`。
+- launcher 启动时会扫描 ROM 目录，默认目录为 `/home/radxa/roms/gba`。
+- 支持 `.gba`、`.gb`、`.gbc`、`.zip` 文件。
+- 菜单支持用数字选择 ROM。
+- 菜单支持 `r` 重新扫描、`s` 查看状态、`x` 停止当前会话、`q` 退出。
+- 选择 ROM 后，launcher 不直接调用 `mgba-qt`，而是调用 `gba-handheld.sh start <rom>`。
+- mGBA 退出后，launcher 会调用 `gba-handheld.sh stop` 清理手柄映射，然后回到菜单。
+- `config/rk3566-gba.env.example` 新增 `RK3566_GBA_ROM_DIR` 和 `RK3566_GBA_LAUNCHER_SCAN_DEPTH`。
+- `README.md` 和 `docs/runbook.md` 补充 launcher 用法。
+
+用法：
+
+```bash
+bash ~/rk3566_gba/scripts/gba-launcher.sh
+bash ~/rk3566_gba/scripts/gba-launcher.sh --rom-dir /home/radxa/roms/gba
+```
+
+说明：
+
+- 这个版本仍是终端菜单，不是图形界面。
+- 目的先是固定流程和职责边界：launcher 管选择，`gba-handheld.sh` 管启动和输入，`gba-session.sh` 管 mGBA 会话。
+- 后续如果该流程验证稳定，再考虑全屏 UI、开机自启动、封面图和手柄全程菜单操作。
