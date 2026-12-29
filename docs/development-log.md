@@ -456,3 +456,8 @@ bash ~/rk3566_gba/scripts/gba-launcher.sh --rom-dir /home/radxa/roms/gba
 - Windows 开发助手增加安装、打开菜单、查看状态和关闭下次自启动四个按钮。安装同步只包含运行脚本。
 - 实机重启后确认 `radxa` 已登录，服务状态为 `enabled` 和 `active`。Konsole 窗口在 HDMI-1 上以 800×480 全屏显示并获得焦点。Xbox 手柄由 `event6` 变为 `event4`，映射程序自动打开了新设备，进程 UID 为 1000，未提升权限。
 - WSL 的四项 CTest 全部通过。12 项 Python 自动化测试在 WSL 和 Radxa ARM64 均通过。实体手柄操作游戏、组合键退回和存档恢复仍需实际游玩确认。
+
+### 全屏游戏光标
+
+- `launch-gba.sh` 为本次全屏游戏启动 `gba_cursor.py`，按进程、前台窗口和全屏状态控制光标。游戏退出后辅助进程也会退出。Windows 开发助手的安装按钮同步包含该脚本。
+- 在 CM3 上用临时测试文件运行 mGBA，确认全屏时请求隐藏、切出后恢复、切回后再次隐藏、退出游戏后恢复。窗口模式未启动光标辅助进程。

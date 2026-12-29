@@ -176,9 +176,21 @@ MGBA_ARGS+=("$ROM_PATH")
 
 echo "Launching: mgba-qt ${MGBA_ARGS[*]}"
 
+watch_cursor() {
+  # 光标辅助进程只跟随本次游戏。窗口模式保留鼠标，辅助程序失败不影响游戏。
+  if [[ "$FULLSCREEN" -eq 1 ]]; then
+    local helper
+    helper="$(dirname "${BASH_SOURCE[0]}")/gba_cursor.py"
+    nohup python3 "$helper" "$1" </dev/null >"${XDG_RUNTIME_DIR:-/tmp}/rk3566-gba-cursor.log" 2>&1 &
+  fi
+}
+
 if [[ "$BACKGROUND" -eq 1 ]]; then
   nohup mgba-qt "${MGBA_ARGS[@]}" >/tmp/rk3566-gba-mgba.log 2>&1 &
+  watch_cursor "$!"
   echo "mGBA started in background. Log: /tmp/rk3566-gba-mgba.log"
 else
+  # exec 使当前 shell PID 成为 mGBA 的 PID，保留启动器的退出管理逻辑。
+  watch_cursor "$$"
   exec mgba-qt "${MGBA_ARGS[@]}"
 fi

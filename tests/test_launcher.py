@@ -10,10 +10,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gba_launcher as launcher
+from gba_cursor import GameCursor
 
 pad = importlib.import_module("gamepad-keyboard-bridge")
 
@@ -279,6 +280,31 @@ class LauncherTest(unittest.TestCase):
         helper = self.app.pad
         self.app.disconnect()
         self.assertEqual(helper.returncode, 0)
+
+
+class CursorTest(unittest.TestCase):
+    def test_only_focused_fullscreen_game_hides_cursor(self):
+        # 模拟桌面、窗口游戏、全屏、切出、切回、退出和没有活动窗口。
+        cursor = GameCursor.__new__(GameCursor)
+        cursor.fixes = Mock()
+        cursor.x = Mock()
+        cursor.hidden = False
+        cursor.display = object()
+        cursor.root, cursor.active, cursor.owner, cursor.state, cursor.fullscreen = range(1, 6)
+        props = {(10, cursor.owner): (123,), (11, cursor.owner): (456,),
+                 (11, cursor.state): (cursor.fullscreen,)}
+        cursor.values = lambda window, atom: props.get((window, atom), ())
+
+        for active, state, expected in (
+            (11, (), False), (10, (), False), (10, (5,), True), (10, (5,), True),
+            (11, (5,), False), (10, (5,), True), (10, (), False), (0, (), False),
+        ):
+            props[cursor.root, cursor.active] = (active,)
+            props[10, cursor.state] = state
+            cursor.hide(cursor.in_game(123))
+            self.assertEqual(cursor.hidden, expected)
+        self.assertEqual(cursor.fixes.XFixesHideCursor.call_count, 2)
+        self.assertEqual(cursor.fixes.XFixesShowCursor.call_count, 2)
 
 
 class AutostartTest(unittest.TestCase):

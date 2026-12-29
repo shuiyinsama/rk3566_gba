@@ -303,7 +303,7 @@ class RadxaDevGui:
                 f"set -o pipefail\ncd {quoted(self.repo_wsl)}\n"
                 "tar -cf - scripts/gba-autostart.sh scripts/gba-launcher.sh scripts/gba_launcher.py "
                 "scripts/gamepad-keyboard-bridge.py scripts/gba-handheld.sh scripts/gba-session.sh "
-                f"scripts/launch-gba.sh | ssh {SSH_OPTIONS} {quoted(self._target())} {quoted(unpack)}"
+                f"scripts/launch-gba.sh scripts/gba_cursor.py | ssh {SSH_OPTIONS} {quoted(self._target())} {quoted(unpack)}"
             )
         else:
             command = self._ssh_command(remote)

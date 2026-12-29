@@ -173,7 +173,7 @@ Windows 端运行 `python tools\radxa_dev_gui.py`，在「掌机菜单 · HDMI�
 
 | 按钮 | 作用 |
 | --- | --- |
-| 安装并开启自启动 | 同步菜单所需的 7 个脚本，启用用户服务并打开菜单。保留现有配置、游戏和存档。已运行的菜单不会重启。 |
+| 安装并开启自启动 | 同步菜单、手柄和光标控制所需的脚本，启用用户服务并打开菜单。保留现有配置、游戏和存档。已运行的菜单不会重启。 |
 | 打开掌机菜单 | 手动退出后在 HDMI 上重新打开。重复点击不会再开一份。 |
 | 查看自启动状态 | 查看开机设置、运行状态和当前手柄设备。正常运行时应为 `UnitFileState=enabled` 和 `ActiveState=active`。 |
 | 关闭下次自启动 | 取消后续桌面登录时的自动启动，当前游戏不受影响。 |
@@ -384,6 +384,10 @@ DISPLAY=:0 XAUTHORITY=/run/user/1000/gdm/Xauthority xrandr --current
 如果 `DISPLAY=:1` 报 `Can't open display :1`，先不要纠结，说明当前图形会话很可能在 `:0`。项目脚本会优先自动处理常见显示环境。
 
 ## 11. 常见故障处理
+
+### 全屏游戏出现鼠标指针
+
+通过菜单或 `launch-gba.sh` 启动的全屏游戏获得焦点后，`gba_cursor.py` 会通过 X11 XFIXES 隐藏光标。切出游戏、离开全屏或退出时恢复。用 `--windowed` 启动时保留鼠标。若指针一直可见，检查板端脚本是否同步，并查看 `$XDG_RUNTIME_DIR/rk3566-gba-cursor.log` 中的隐藏、恢复记录或错误提示。
 
 ### mGBA 提示 failed to open game file
 
