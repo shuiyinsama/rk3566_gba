@@ -1,0 +1,15 @@
+Ref,Qty,Value,Footprint_or_requirement,Status
+J1,1,LCD1 31P,Match actual IO V1.36 cable and mating face,Verify before layout
+J2,1,HOT050 40P,FPC 0.5mm with 0.30mm stiffened tail,Verify contact side
+J3,1,Bench power and control,Keyed 8P use common GND,Choose mating harness
+U1,1,TPS61165DBVR,SOT-23-6 DBV,Candidate
+L1,1,10uH,Shielded power inductor verify Isat Irms and DCR,TBD
+D1,1,SS16,60V 1A Schottky SMA,Check leakage and dissipation
+C1,1,100nF 10V,X7R 0603,VCI bypass
+C2,1,4.7uF 10V,X5R or X7R 0603,Check DC bias at 3.3V
+C3,1,4.7uF 16V,X7R 0603,Check DC bias at 5V
+C4,1,1uF 50V,X7R 1210,Check DC bias and startup overshoot
+C5,1,220nF 10V,X7R 0603,COMP
+R1 R2 R3 R4,4,0R,0603,VESA 24 bit normal scan
+R5 R6 R7,3,10k,0603,Default low
+R8,1,10R 1%,0805,Initial 20mA total

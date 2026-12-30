@@ -22,7 +22,7 @@ Usage:
   launch-gba.sh [options] [rom.gba]
 
 Options:
-  --mode WxH       HDMI display mode, default: 800x480
+  --mode WxH       X11 display mode, default: 800x480
   --scale N        mGBA viewport scale, default: 3
   --windowed       Start mGBA in a normal window instead of full-screen
   --background     Start mGBA in background and return to shell immediately
@@ -90,7 +90,7 @@ if [[ ! -f "$ROM_PATH" ]]; then
 fi
 
 # 检查必要工具。
-# xrandr 负责切 HDMI 分辨率，mgba-qt 负责实际运行游戏。
+# xrandr 负责切显示分辨率，mgba-qt 负责实际运行游戏。
 if ! command -v xrandr >/dev/null 2>&1; then
   echo "xrandr not found. Install x11-xserver-utils first." >&2
   exit 1
@@ -142,23 +142,11 @@ fi
 export DISPLAY="$DISPLAY_VALUE"
 export XAUTHORITY="$XAUTHORITY_VALUE"
 
-# 找到当前 HDMI 输出名。
-# 目前 Radxa CM3 IO Board 上通常是 HDMI-1，但脚本不写死，先从 xrandr 读取。
-OUTPUT_NAME="$(xrandr --query | awk '/ connected/{print $1; exit}')"
-if [[ -z "$OUTPUT_NAME" ]]; then
-  echo "No connected display output found by xrandr." >&2
-  exit 1
-fi
-
 echo "ROM: $ROM_PATH"
 echo "DISPLAY: $DISPLAY"
 echo "XAUTHORITY: $XAUTHORITY"
-echo "Output: $OUTPUT_NAME"
-echo "Mode: $MODE"
-
-# 切换到掌机验证屏分辨率。
-# 如果屏幕不支持该模式，xrandr 会失败并停止脚本。
-xrandr --output "$OUTPUT_NAME" --mode "$MODE"
+# 与开机菜单使用同一块屏。失败时不关闭已有游戏或启动错误尺寸的新窗口。
+python3 "$(dirname "${BASH_SOURCE[0]}")/gba_display.py" --mode "$MODE"
 
 # 避免多次点击或多次运行后叠出多个 mGBA 窗口。
 if [[ "$KILL_EXISTING" -eq 1 ]]; then

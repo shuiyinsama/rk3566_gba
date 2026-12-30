@@ -38,6 +38,13 @@ if(BUILD_TESTING)
       add_test(NAME rk3566-gba-launcher
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_launcher.py")
       set_tests_properties(rk3566-gba-launcher PROPERTIES TIMEOUT 20)
+      execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import PyQt5.QtWidgets"
+        RESULT_VARIABLE PYQT5_STATUS ERROR_QUIET)
+      if(PYQT5_STATUS EQUAL 0)
+        add_test(NAME rk3566-gba-menu
+          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_menu.py")
+        set_tests_properties(rk3566-gba-menu PROPERTIES TIMEOUT 20)
+      endif()
     endif()
   endif()
 endif()

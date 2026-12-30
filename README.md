@@ -1,14 +1,18 @@
 # rk3566_gba
 
-RK3566 / Radxa CM3 掌机验证项目。当前第一验证目标是 GBA，第一阶段使用 Radxa CM3 IO Board + 4.3 寸 HDMI 屏完成系统、显示、输入、音频、散热和 GBA 模拟器验证；成品阶段再围绕目标 DSI 屏设计自研 CM3 底板。
+RK3566 / Radxa CM3 掌机验证项目。GBA 已在 4.3 寸 HDMI 屏上运行。下一块内屏暂定为鑫洪泰 `TFT-H050A7SVISTKN40`，5 寸 800×480 无触摸 LVDS。[LCD1 转接板 A1 已完成布线和离线检查](hardware/lcd1_to_hot050/a1/README.md)。尚未打样或接屏实测，现有 HDMI 路径继续保留。
 
 ## 开机进入掌机菜单
 
-当前 Radxa CM3 使用 Debian 12、KDE X11 和 GDM 自动登录。打开电源后，桌面登录完成会在 HDMI 小屏上全屏显示游戏列表。手柄可以在开机后接入，无需板端键盘、鼠标或 sudo 密码。
+当前 Radxa CM3 使用 Debian 12、KDE X11 和 GDM 自动登录。安装新版菜单后，开机在 HDMI 小屏上显示 800×480 横向封面游戏库。手柄可以在开机后接入，无需板端键盘、鼠标或 sudo 密码。
 
 首次部署或重装菜单时，在 Windows 开发助手里点 **安装并开启自启动**。这个按钮会同步所需脚本、启用当前用户的服务并打开菜单。手动退出后可在电脑上点 **打开掌机菜单**。点 **关闭下次自启动** 会保留正在运行的游戏。
 
-十字键或左摇杆选游戏，按 A 启动。先在游戏内保存进度，再同时按住 **Start + Select 1.5 秒** 返回列表。详见 [操作手册第 6 节](docs/runbook.md#6-launcher-启动器)。
+已有旧版菜单时，点 **更新并重启菜单**。左右选游戏，LB/RB 切分类，X 收藏，Y 打开设置，A 启动。先在游戏内保存进度，再长按 **Xbox 中央键** 或 **Start + Select** 1.5 秒，进度条走满后返回原来的位置。
+
+掌机模式下 B 只在菜单内返回。需要桌面时，先回到游戏库，在 SSH 中执行 `bash ~/rk3566_gba/scripts/gba-autostart.sh desktop`。执行 `bash ~/rk3566_gba/scripts/gba-autostart.sh start` 可重新进入掌机模式。切回桌面不取消下次开机自启动。
+
+封面用与游戏同名的 PNG 或 JPG，放在游戏旁边或同级的 `covers/` 下。没有图片时自动显示像素卡带。只有一个游戏也能按 **Y → A** 进入封面演示，左右切换查看背景渐变和缩放，按 B 返回。详见 [操作手册第 6 节](docs/runbook.md#6-launcher-启动器)。
 
 ## 构建
 
@@ -130,7 +134,7 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh stop
 bash ~/rk3566_gba/scripts/gba-autostart.sh start
 ```
 
-Launcher 自行管理手柄。调试独立的掌机脚本或手柄映射前，请先在菜单里按 B 再按 A 退出 Launcher。
+Launcher 自行管理手柄。调试独立的掌机脚本或手柄映射前，请先使用上面的 `desktop` 命令释放手柄。
 
 手柄的 `/dev/input/eventX` 编号可能会变化，脚本会优先使用 `/dev/input/by-id/*event-joystick` 自动定位。需要排查时运行：
 
@@ -151,7 +155,7 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh --list-gamepads
 
 ## 当前路线
 
-第一阶段使用 Radxa CM3 IO Board + 4.3 寸 HDMI 屏验证系统、模拟器性能、输入、音频、功耗和散热。DSI 屏和自研掌机底板放到第二阶段，在确认 RK3566 性能边界后再选型。
+先用 IO Board 的 LCD1 验证 5 寸 LVDS 模组，测量拖影、亮度和功耗后再确定成品底板接口。[4.3 寸 LVDS 方案](docs/kd043wvfla096b-lvds.md)保留作备选。历史 DSI 转接板与这两块 LVDS 屏均不通用。
 
 ## 文档编码
 

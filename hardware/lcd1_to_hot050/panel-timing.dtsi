@@ -1,0 +1,19 @@
+// TFT-H050A7SVISTKN40 REV 0-0, pp.13-18. Offline timing candidate only.
+// Include INSIDE a Rockchip simple-panel node. No routing, GPIO or power
+// sequencing here. Verify polarity, pixel edge and porch definitions first.
+bus-format = <0x1011>;  // MEDIA_BUS_FMT_RGB888_1X7X4_SPWG (VESA-24)
+width-mm = <108>;
+height-mm = <65>;
+
+panel-timing {
+    // Separate porches and sync widths: 820 x 500 x 60 Hz.
+    clock-frequency = <24600000>;
+    hactive = <800>;
+    hfront-porch = <8>;
+    hsync-len = <4>;
+    hback-porch = <8>;
+    vactive = <480>;
+    vfront-porch = <8>;
+    vsync-len = <4>;
+    vback-porch = <8>;
+};

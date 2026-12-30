@@ -11,4 +11,9 @@ if [[ -f "$LOCAL_ENV" ]]; then
   set +a
 fi
 
+if [[ " $* " == *" --gui "* ]]; then
+  runtime="${XDG_DATA_HOME:-$HOME/.local/share}/rk3566-gba/runtime"
+  export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$runtime/usr/lib/python3/dist-packages"
+fi
+
 exec python3 "$SCRIPT_DIR/gba_launcher.py" "$@"

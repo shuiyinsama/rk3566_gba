@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radxa CM3 终端启动器。菜单和模拟器始终由桌面用户管理。"""
+"""Radxa CM3 启动器。图形菜单和终端菜单共用手柄、模拟器及会话锁。"""
 
 from __future__ import annotations
 
@@ -26,10 +26,11 @@ EXTENSIONS = {".gba", ".gb", ".gbc", ".zip"}
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="gba-launcher.sh", description="RK3566 GBA Launcher v0.3",
+        prog="gba-launcher.sh", description="RK3566 GBA Launcher v0.5",
         epilog="D-pad / stick: move or page | A / Start: play | Select: refresh | B: back / quit. "
                "Hold Start + Select in a game to return. Keyboard: number, r, s, x, q + Enter.",
     )
+    parser.add_argument("--gui", action="store_true", help="Fullscreen cover shelf (PyQt5)")
     parser.add_argument("--rom-dir", default=os.getenv("RK3566_GBA_ROM_DIR", "/home/radxa/roms/gba"))
     parser.add_argument("--depth", type=int, default=os.getenv("RK3566_GBA_LAUNCHER_SCAN_DEPTH", "2"))
     parser.add_argument("--event", default=os.getenv("RK3566_GBA_GAMEPAD_EVENT", "auto"))
@@ -80,6 +81,7 @@ class Launcher:
         self.confirm_quit = False
         self.showing_status = False
         self.pad: subprocess.Popen | None = None
+        self.pad_state = None
         self.retry_at: float | None = None
         self.game: subprocess.Popen | None = None
         self.pad_label = "Keyboard only"
@@ -105,6 +107,8 @@ class Launcher:
             return
 
         command = ["python3", str(BRIDGE), "--launcher", str(self.args.exit_hold), "--event", event, "--grab"]
+        if self.args.gui:
+            command.append("--shelf")
         if self.args.swap_ab:
             command.append("--swap-ab")
         try:
@@ -114,6 +118,12 @@ class Launcher:
                 self.disconnect(retry=True)
                 return
             self.pad_label = f"Gamepad: {event}"
+            if self.args.gui:
+                # 即使桥接管道错过了一个按下事件，也能从内核确认退出组合。
+                try:
+                    self.pad_state = open(event, "rb", buffering=0)
+                except OSError:
+                    pass
             if self.game:
                 self.mode(b"G")
         except OSError as exc:
@@ -121,6 +131,9 @@ class Launcher:
             self.pad_label = f"Gamepad unavailable: {exc}"
 
     def disconnect(self, *, retry: bool = False) -> None:
+        if self.pad_state:
+            self.pad_state.close()
+            self.pad_state = None
         if self.pad:
             # 关闭管道让映射进程主动释放所有键和设备。
             self.pad.stdin.close()
@@ -133,6 +146,18 @@ class Launcher:
             self.pad = None
         self.retry_at = time.monotonic() + 1 if retry else None
         self.pad_label = "Gamepad offline. Retrying..." if retry else "Keyboard only"
+
+    def exit_pressed(self) -> bool:
+        if not self.pad_state:
+            return False
+        try:
+            # EVIOCGKEY(64)，只检查当前手柄的 View、Menu 和 Xbox 键。
+            state = fcntl.ioctl(self.pad_state, 0x80404518, bytes(64))
+        except OSError:
+            return False
+        buttons = int.from_bytes(state, "little")
+        view, menu, guide = 1 << 0x13A, 1 << 0x13B, 1 << 0x13C
+        return bool(buttons & guide or (buttons & view and buttons & menu))
 
     def mode(self, code: bytes) -> None:
         if self.pad:
@@ -153,7 +178,7 @@ class Launcher:
     def draw(self) -> None:
         if sys.stdout.isatty():
             print("\033[2J\033[H", end="")
-        print(f"RK3566 GBA Launcher v0.3    {self.pad_label}")
+        print(f"RK3566 GBA Launcher v0.5    {self.pad_label}")
         if self.game:
             print(f"Playing: {fit_title(self.roms[self.index].relative_to(self.args.rom_dir))}")
             print(f"Hold Start + Select {self.args.exit_hold:g}s to return  |  keyboard: x + Enter")
@@ -313,12 +338,19 @@ def main() -> None:
         return
 
     def stop(_signum, _frame):
+        if launcher.args.gui:
+            launcher.running = False
+            return
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
     try:
-        launcher.run()
+        if launcher.args.gui:
+            from gba_menu import run_menu
+            run_menu(launcher)
+        else:
+            launcher.run()
     except KeyboardInterrupt:
         pass
     finally:

@@ -183,10 +183,11 @@ class RadxaDevGui:
         ttk.Button(terminal_buttons, text="打开板子 SSH 终端", command=self.open_board_ssh_terminal).pack(side=LEFT, padx=6)
         ttk.Button(terminal_buttons, text="清空日志", command=self.clear_log).pack(side=RIGHT)
 
-        handheld = ttk.LabelFrame(outer, text="掌机菜单 · HDMI", padding=8)
+        handheld = ttk.LabelFrame(outer, text="掌机菜单 · LVDS / HDMI", padding=8)
         handheld.pack(fill=X, pady=(10, 0))
         for action, label in (
             ("install", "安装并开启自启动"),
+            ("update", "更新并重启菜单"),
             ("start", "打开掌机菜单"),
             ("status", "查看自启动状态"),
             ("disable", "关闭下次自启动"),
@@ -291,17 +292,18 @@ class RadxaDevGui:
         self._run_commands([GuiCommand("板端构建测试", self._ssh_command(remote))])
 
     def launcher_command(self, action: str, title: str) -> None:
-        """只同步运行菜单所需的脚本，保留板端 ROM、存档和个人配置。"""
+        """只同步运行菜单所需的脚本和图像，保留板端 ROM、存档和个人配置。"""
         if not self._validate_board_config():
             return
         self.save_config()
         remote = f"bash scripts/gba-autostart.sh {quoted(action)}"
-        if action == "install":
+        if action in ("install", "update"):
             directory = quoted_remote_path(self._remote_dir())
             unpack = f"mkdir -p {directory} && cd {directory} && tar -xf - && {remote}"
             command = (
                 f"set -o pipefail\ncd {quoted(self.repo_wsl)}\n"
                 "tar -cf - scripts/gba-autostart.sh scripts/gba-launcher.sh scripts/gba_launcher.py "
+                "scripts/gba_menu.py scripts/gba_library.py scripts/gba_display.py assets/menu "
                 "scripts/gamepad-keyboard-bridge.py scripts/gba-handheld.sh scripts/gba-session.sh "
                 f"scripts/launch-gba.sh scripts/gba_cursor.py | ssh {SSH_OPTIONS} {quoted(self._target())} {quoted(unpack)}"
             )
@@ -364,7 +366,7 @@ class RadxaDevGui:
 
         remote_command = (
             "sudo apt update && "
-            "sudo apt install -y mgba-qt retroarch libretro-mgba; "
+            "sudo apt install -y mgba-qt retroarch libretro-mgba python3-pyqt5 python3-xlib fonts-wqy-microhei; "
             "echo; "
             "echo 'GBA 工具安装步骤结束。回到开发助手窗口点击 板端 gba-check 复查。'; "
             "exec bash"

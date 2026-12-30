@@ -167,18 +167,21 @@ bash ~/rk3566_gba/scripts/gba-handheld.sh start
 
 ### 开机即用
 
-当前板子的 GDM 会自动登录 `radxa`。KDE X11 启动后，用户服务 `rk3566-gba-launcher.service` 在 HDMI 输出上打开 800×480 的全屏 Konsole 菜单。即使 SSH 断开或电脑关机，菜单仍可使用。手柄晚插或拔下重插时，启动器会在后台重试。
+当前板子的 GDM 会自动登录 `radxa`。KDE X11 启动后，用户服务 `rk3566-gba-launcher.service` 在 HDMI 输出上打开 800×480 的全屏图形菜单。即使 SSH 断开或电脑关机，菜单仍可使用。手柄晚插或拔下重插时，启动器会在后台重试。
 
-Windows 端运行 `python tools\radxa_dev_gui.py`，在「掌机菜单 · HDMI」区域操作。已安装并且在运行时，直接用手柄即可。
+Windows 端运行 `python tools\radxa_dev_gui.py`，在「掌机菜单 · LVDS / HDMI」区域操作。已安装并且在运行时，直接用手柄即可。
+
+新版菜单与游戏共用 `scripts/gba_display.py` 选择 X11 输出。单接 LVDS 时无需等待 HDMI。两屏同时启用时优先将 LVDS 设为主屏，内屏关闭且 HDMI 已启用时沿用 HDMI。脚本不会安装驱动或写入设备树。5 寸屏目前处于[转接板验证准备阶段](../hardware/lcd1_to_hot050/README.md)，手工同步时要同时更新 `gba_display.py`、`gba-autostart.sh` 和 `launch-gba.sh`。
 
 | 按钮 | 作用 |
 | --- | --- |
-| 安装并开启自启动 | 同步菜单、手柄和光标控制所需的脚本，启用用户服务并打开菜单。保留现有配置、游戏和存档。已运行的菜单不会重启。 |
-| 打开掌机菜单 | 手动退出后在 HDMI 上重新打开。重复点击不会再开一份。 |
+| 安装并开启自启动 | 同步菜单脚本和图片，启用用户服务并打开菜单。已运行的菜单不会重启。 |
+| 更新并重启菜单 | 同步同一套文件并开启自启动，检查依赖后重新打开菜单。如果 mGBA 正在运行，保留游戏会话，回到菜单后再点一次即可。 |
+| 打开掌机菜单 | 手动退出后在本机屏幕上重新打开。重复点击不会再开一份。 |
 | 查看自启动状态 | 查看开机设置、运行状态和当前手柄设备。正常运行时应为 `UnitFileState=enabled` 和 `ActiveState=active`。 |
 | 关闭下次自启动 | 取消后续桌面登录时的自动启动，当前游戏不受影响。 |
 
-更新正在运行的版本时，先保存游戏并返回列表，按 B 再按 A 退出旧菜单，然后点「安装并开启自启动」。服务会使用开发助手里指定的远端源码目录。
+同步仅包含启动器所需文件，保留板端游戏、存档和个人配置。图形界面依赖 PyQt5、python3-xlib 和中文字体。在当前 Debian KDE 镜像上，如果缺少这些依赖，安装和更新会尝试从配置好的 APT 源下载到当前用户目录，默认在 `~/.local/share/rk3566-gba/runtime` 及 `~/.local/share/fonts/rk3566-gba` 下。首次获取依赖需要可用的软件源。也可以通过开发助手「板端安装 GBA 工具」安装系统包。
 
 ### 从 SSH 管理板端菜单
 
@@ -187,15 +190,27 @@ Windows 端运行 `python tools\radxa_dev_gui.py`，在「掌机菜单 · HDMI�
 ```bash
 # 安装并开启
 bash ~/rk3566_gba/scripts/gba-autostart.sh install
+# 已同步新版时更新并重新打开菜单
+bash ~/rk3566_gba/scripts/gba-autostart.sh update
 # 查看状态
 bash ~/rk3566_gba/scripts/gba-autostart.sh status
-# 重新打开已退出的菜单
+# 先在游戏内存档、退出到菜单，再从 SSH 恢复本次登录的 KDE 桌面
+bash ~/rk3566_gba/scripts/gba-autostart.sh desktop
+# 从桌面回到掌机
 bash ~/rk3566_gba/scripts/gba-autostart.sh start
 # 仅取消下次自启动
 bash ~/rk3566_gba/scripts/gba-autostart.sh disable
 ```
 
-如果菜单没有出现，先检查能否正常进入 KDE 桌面，再用 `journalctl --user -u rk3566-gba-launcher.service -n 30 --no-pager` 查看日志。更换镜像后需确认桌面已自动登录，且提供 Konsole、X11、XTEST 和 `xdg-desktop-autostart.target`。当前系统允许本地活动用户读取 Xbox 手柄，映射程序可直接使用 X11 发送游戏按键。
+掌机模式保留 KDE X11 会话和窗口管理器。安装脚本在当前用户的 `plasma-plasmashell.service.d` 和 `plasma-krunner.service.d` 下创建 `60-rk3566-gba.conf`，启用掌机自启动时暂停桌面外壳和搜索框。执行 `desktop` 后，运行目录中的 `rk3566-gba-desktop` 标记允许恢复桌面。执行 `start` 或重启后清除标记。关闭下次自启动后再次登录将进入普通桌面。
+
+菜单进程异常退出会自动重启。若持续启动失败，从 SSH 执行上述 `desktop` 命令，再用 `journalctl --user -u rk3566-gba-launcher.service -n 30 --no-pager` 排查。更换镜像后需确认自动登录、X11 和 `xdg-desktop-autostart.target` 可用。
+
+### 封面与分类
+
+默认在 `/home/radxa/roms/gba` 下扫描两层目录。比如 `game.gba` 优先匹配同目录的 `game.png`、`game.jpg`、`game.jpeg`，其次匹配该目录下 `covers/` 中的同名图片。支持全大写扩展名。建议用正方形封面，其他比例会保留完整图片。缺失或损坏时使用自动配色的像素卡带。替换图片后按 Select 刷新。
+
+最近游玩显示最近正常返回的 20 款游戏。收藏与游玩记录按 ROM 相对路径区分，和背景、动画设置一起保存在 `${XDG_STATE_HOME:-~/.local/state}/rk3566-gba/menu.json`。只在游戏库中显示实际扫描到的游戏。仅有一款时封面居中，左右不重复展示。
 
 ### 在当前终端手动调试
 
@@ -209,28 +224,29 @@ bash ~/rk3566_gba/scripts/gba-launcher.sh
 
 默认扫描 `/home/radxa/roms/gba` 下两层目录。菜单顶部显示 `Gamepad: /dev/input/eventX` 后即可用手柄操作。已有菜单运行时请先正常退出，避免争用手柄。
 
-### Xbox 手柄操作
+### 图形菜单的 Xbox 手柄操作
 
 | 场景 | 按键 | 作用 |
 | --- | --- | --- |
-| 菜单 | 十字键或左摇杆上下 | 移动一项，首尾循环 |
-| 菜单 | 十字键或左摇杆左右 | 上一页、下一页 |
+| 菜单 | 十字键或左摇杆左右 | 切换游戏，长按连续浏览，首尾循环 |
+| 菜单 | LB / RB | 切换游戏库、最近游玩、收藏 |
+| 菜单 | X | 收藏或取消收藏 |
+| 菜单 | Y | 系统设置，上下选择，A 确认，B 返回 |
 | 菜单 | A 或 Start | 启动当前选中项 |
 | 菜单 | Select | 刷新游戏列表 |
-| 菜单 | Y 或 RB | 查看状态，再按一次返回 |
-| 菜单 | B | 显示退出确认，A 确认，B 取消 |
+| 菜单 | B | 从设置或其他分类返回，在游戏库中无操作 |
 | 游戏 | 单按 Start 或 Select | 保留原游戏功能 |
-| 游戏 | 同时按住 Start + Select 1.5 秒 | 结束本次游戏，回到原选中项 |
+| 游戏 | 长按 Xbox 中央键，或同时按住 Start + Select | 默认 1.5 秒，进度条走满后返回原选中项，提前松开取消 |
 
 Xbox 的 Start 对应菜单键（☰），Select 对应视图键（两个重叠方框）。退出前先在游戏里存档并等写入完成。组合键不会自动保存。先按下的按键有 120 毫秒等待时间，若两键相隔太久，游戏可能先收到第一个键。
 
 ### 一次验证两项功能
 
-1. 准备至少两个游戏，确认能上下移动、刷新列表、按 B 再按 B 取消退出。
+1. 按 Y 再按 A 进入封面演示。左右切换三张原创封面，确认缩放与背景渐变，按 B 返回。演示不会启动游戏或加入最近游玩。实际游戏库里用 X 收藏，按 LB 查看收藏，RB 回到游戏库。
 2. 选第二个游戏，按 A 启动。验证方向键、A/B 和单独按 Start、Select 的效果。
 3. 两键一起按住约半秒再全部松开，应留在游戏内。再一起按住约两秒，应只退出一次，选中项仍是第二个游戏。
 4. 松开两键，选另一个游戏，用 Start 启动，再用组合键返回。确认没有重复启动、卡键或再次要求输入密码。
-5. 菜单中按 B 再按 A 退出。手柄映射随启动器关闭。
+5. 单独长按 Xbox 键验证备用退出。菜单内连按 B 应停留在游戏库。检查游戏启动和退出期间屏幕始终显示掌机内容。
 
 ### 可选参数与恢复
 
@@ -244,11 +260,11 @@ bash ~/rk3566_gba/scripts/gba-launcher.sh --swap-ab
 bash ~/rk3566_gba/scripts/gba-launcher.sh --no-gamepad
 ```
 
-键盘命令需要按 Enter。菜单中输入编号启动，`r` 刷新，`s` 查看状态，`q` 退出。游戏中可在启动器终端输入 `x` 结束本次游戏。
+手动运行的终端版沿用上下移动、左右翻页、Y 或 RB 查看状态。键盘命令需要按 Enter。菜单中输入编号启动，`r` 刷新，`s` 查看状态，`q` 退出。游戏中可在启动器终端输入 `x` 结束本次游戏。图形版在桌面运行 `gba-launcher.sh --gui`，可用方向键、Enter、Esc、Q/E、X、Y、R 调试。
 
 手柄断连或游戏启动时未找到手柄，启动器会自动重试。如果一直等待手柄，按第 8 节排查。若游戏立即退出，查看 `/tmp/rk3566-gba-mgba.log`。
 
-Launcher 常驻一个手柄映射进程，用 `launch-gba.sh --keep-existing` 启动 mGBA。组合键只停止本次启动的进程，先发 SIGTERM，默认等待 8 秒，仍无响应才会强制结束。独立的 `gba-handheld.sh start` 继续用于单个游戏的调试。
+Launcher 常驻一个手柄映射进程，用 `launch-gba.sh --keep-existing` 启动 mGBA。图形菜单优先请求本次游戏窗口正常关闭。若 1 秒内仍未响应，再发 SIGTERM，默认等待 8 秒后才会强制结束。独立的 `gba-handheld.sh start` 继续用于单个游戏的调试。
 
 ## 7. 稳定性监控
 
@@ -321,7 +337,7 @@ evtest /dev/input/eventX
 
 - 板端内核缺少 `joydev` 模块。
 - `/dev/input/js0` 不存在属于已知现象。
-- Launcher 读取 evdev 事件。菜单按键直接传递给启动器，游戏按键在当前板子上通过 X11 XTEST 发送。若用户已有 `/dev/uinput` 写权限，也支持虚拟键盘。
+- 图形菜单接收 evdev 手柄事件，游戏按键只投递给本次 mGBA 的全屏窗口。菜单还轮询同一手柄的按键状态，检查长按退出。独立调试脚本和终端版继续使用 XTEST 或 uinput。
 
 ## 9. 音频验证
 

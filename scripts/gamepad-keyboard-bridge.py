@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -323,14 +324,19 @@ class LauncherControls:
         KEY_UP: b"u", KEY_DOWN: b"d", KEY_LEFT: b"<", KEY_RIGHT: b">",
         KEY_X: b"a", KEY_ENTER: b"a", KEY_Z: b"b", KEY_BACKSPACE: b"r", KEY_S: b"s",
     }
+    # xpad 上 BTN_X/BTN_Y 分别为 0x133/0x134。进入游戏前区分与肩键共用的键码。
+    SHELF_BUTTONS = {BTN_NORTH: b"f", BTN_WEST: b"s", BTN_TL: b"[", BTN_TR: b"]"}
     COMBO = {KEY_ENTER, KEY_BACKSPACE}
     # 给组合键留出按下先后差。单键轻点在松开时补发，长按仍按住。
     CHORD_WINDOW = 0.12
 
-    def __init__(self, keyboard: Keyboard, hold: float, notify: Callable[[bytes], object]) -> None:
+    def __init__(self, keyboard: Keyboard, hold: float, notify: Callable[[bytes], object],
+                 shelf: bool = False) -> None:
         self.keyboard = keyboard
         self.hold = hold
         self.notify = notify
+        self.shelf = shelf
+        self.repeat: int | None = None
         self.mode = b"M"
         self.sent: set[int] = set()
         self.buttons: set[int] = set()
@@ -344,6 +350,7 @@ class LauncherControls:
             self.keyboard.send_key(key, False)
         self.sent.clear()
         self.buttons.clear()
+        self.repeat = None
         self.deadline = None
         self.tap = None
         self.suppressed = False
@@ -358,14 +365,23 @@ class LauncherControls:
             return
         self.keyboard.send_key(key, pressed)
 
+    def exiting(self) -> bool:
+        return self.COMBO <= self.buttons or (self.shelf and KEY_ESC in self.buttons)
+
     def send_key(self, key: int, pressed: bool) -> None:
         if self.mode == b"M":
             if pressed and key in self.MENU:
                 self.notify(self.MENU[key])
+                if self.shelf and key in (KEY_LEFT, KEY_RIGHT):
+                    self.repeat = key
+                    self.deadline = time.monotonic() + 0.42
+            elif key == self.repeat:
+                self.repeat = None
+                self.deadline = None
             return
         if self.mode != b"G":
             return
-        if key not in self.COMBO:
+        if key not in self.COMBO and not (self.shelf and key == KEY_ESC):
             self._send(key, pressed)
             return
 
@@ -373,15 +389,24 @@ class LauncherControls:
             if self.tap is not None:
                 self._send(self.tap, False)
                 self.tap = None
+            holding = self.exiting()
             self.buttons.add(key)
-            if self.buttons == self.COMBO:
+            if self.exiting() and not holding:
                 for button in self.COMBO:
                     self._send(button, False)
                 self.suppressed = True
                 self.deadline = time.monotonic() + self.hold
+                if self.shelf:
+                    self.notify(b"h")
             elif not self.suppressed:
                 self.deadline = time.monotonic() + self.CHORD_WINDOW
         elif key in self.buttons:
+            holding = self.exiting()
+            self.buttons.remove(key)
+            if self.exiting():
+                return
+            if holding and self.shelf:
+                self.notify(b"c")
             self.deadline = None
             if not self.suppressed:
                 if key not in self.sent:
@@ -391,7 +416,6 @@ class LauncherControls:
                     self.deadline = time.monotonic() + 0.04
                 else:
                     self._send(key, False)
-            self.buttons.remove(key)
             if not self.buttons:
                 self.suppressed = False
 
@@ -400,10 +424,13 @@ class LauncherControls:
         if self.deadline is None or time.monotonic() < self.deadline:
             return
         self.deadline = None
-        if self.tap is not None:
+        if self.repeat is not None:
+            self.notify(self.MENU[self.repeat])
+            self.deadline = time.monotonic() + 0.145
+        elif self.tap is not None:
             self._send(self.tap, False)
             self.tap = None
-        elif self.buttons == self.COMBO:
+        elif self.exiting():
             self.switch(b"-")
             self.notify(b"x")
         elif self.buttons:
@@ -424,6 +451,7 @@ class Bridge:
         show_events: bool,
         analog_deadzone: int,
         launcher_hold: float | None = None,
+        shelf: bool = False,
     ) -> None:
         self.event_path = event_path
         self.button_map = button_map
@@ -431,6 +459,7 @@ class Bridge:
         self.show_events = show_events
         self.analog_deadzone = analog_deadzone
         self.launcher_hold = launcher_hold
+        self.shelf = shelf
         self.key_sources: dict[int, set[str]] = {}
         self.analog_center: dict[int, int] = {}
         self.stop_requested = False
@@ -439,7 +468,12 @@ class Bridge:
         """启动桥接循环，直到用户按 Ctrl+C。"""
 
         keys = set(self.button_map.values()) | set(DIRECTION_KEYS.values())
-        with open_keyboard(keys) as keyboard:
+        if self.shelf:
+            from gba_display import PipeKeys
+            output = nullcontext(PipeKeys(X11Keyboard.SYMBOLS))
+        else:
+            output = open_keyboard(keys)
+        with output as keyboard:
             with open(self.event_path, "rb", buffering=0) as event_file:
                 if self.grab:
                     fcntl.ioctl(event_file.fileno(), EVIOCGRAB, 1)
@@ -455,7 +489,8 @@ class Bridge:
 
                 controls = None
                 if self.launcher_hold is not None:
-                    controls = LauncherControls(keyboard, self.launcher_hold, lambda action: os.write(1, action))
+                    controls = LauncherControls(keyboard, self.launcher_hold, lambda action: os.write(1, action),
+                                                self.shelf)
                 try:
                     self._loop(event_file, keyboard, controls)
                 finally:
@@ -506,6 +541,8 @@ class Bridge:
                 # 丢失的事件可能包含松键，不能沿用旧状态触发长按退出。
                 dropped = True
                 if controls:
+                    if controls.shelf and controls.exiting():
+                        controls.notify(b"c")
                     controls.switch(controls.mode)
                     self.key_sources.clear()
                 else:
@@ -539,6 +576,10 @@ class Bridge:
             return
 
         pressed = value != 0
+        if (pressed and isinstance(keyboard, LauncherControls) and keyboard.shelf
+                and keyboard.mode == b"M" and code in keyboard.SHELF_BUTTONS):
+            keyboard.notify(keyboard.SHELF_BUTTONS[code])
+            return
         self._set_key_source(keyboard, key, f"button:{code}", pressed)
         if self.show_events:
             print(f"{event_name(code)} -> {key_name(key)} {'down' if pressed else 'up'}", flush=True)
@@ -688,8 +729,12 @@ def parse_args() -> argparse.Namespace:
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--show-events", action="store_true", help="打印每次转换，便于调试按键映射")
     output.add_argument("--launcher", type=float, metavar="SECONDS", help="供 gba-launcher.sh 控制，设置组合键长按秒数")
+    parser.add_argument("--shelf", action="store_true", help="启用图形菜单按键和方向键连发")
     parser.add_argument("--analog-deadzone", type=int, default=8000, help="左摇杆方向阈值，默认 8000")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.shelf and args.launcher is None:
+        parser.error("--shelf requires --launcher")
+    return args
 
 
 def main() -> int:
@@ -720,6 +765,7 @@ def main() -> int:
         show_events=args.show_events,
         analog_deadzone=args.analog_deadzone,
         launcher_hold=args.launcher,
+        shelf=args.shelf,
     )
     try:
         bridge.run()

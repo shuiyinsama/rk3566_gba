@@ -1,0 +1,15 @@
+Ref,Qty,Value,Footprint,Notes
+J1,1,FH35C-31S-0.3SHW(99),Hot050:FH35C-31S-0.3SHW,0.3mm 31P special FPC 0.20mm
+J2,1,XF2M-4015-1A,Connector_FFC-FPC:Omron_XF2M-4015-1A_1x40-1MP_P0.5mm_Horizontal,0.5mm 40P dual contact check FPC fit
+J3,1,B8B-PH-K-S,Connector_JST:JST_PH_B8B-PH-K_1x08_P2.00mm_Vertical,PHR-8 housing 2.00 mm verify crimp and harness
+U1,1,TPS61165DBVR,Package_TO_SOT_SMD:SOT-23-6,DBV package only
+L1,1,SWPA4020S100MT,Inductor_SMD:L_Sunlord_SWPA4020S,10uH verify inductor thermal margin
+D1,1,SS16 / 60V,Diode_SMD:D_SMA,60V 1A Schottky SMA / Check leakage and dissipation
+C1,1,100n / 10V,Capacitor_SMD:C_0603_1608Metric,X7R 0603 / VCI bypass
+C2,1,4u7 / 10V,Capacitor_SMD:C_0603_1608Metric,X5R or X7R 0603 / Check DC bias at 3.3V
+C3,1,4u7 / 16V,Capacitor_SMD:C_0603_1608Metric,X7R 0603 / Check DC bias at 5V
+C4,1,1u / 50V,Capacitor_SMD:C_1210_3225Metric,X7R 1210 / Check DC bias and startup overshoot
+C5,1,220n / 10V,Capacitor_SMD:C_0603_1608Metric,X7R 0603 / COMP
+R1 R2 R3 R4,4,0R,Resistor_SMD:R_0603_1608Metric,0603 / VESA 24 bit normal scan
+R5 R6 R7,3,10k,Resistor_SMD:R_0603_1608Metric,0603 / Default low
+R8,1,10R 1%,Resistor_SMD:R_0805_2012Metric,0805 / Initial 20mA total
